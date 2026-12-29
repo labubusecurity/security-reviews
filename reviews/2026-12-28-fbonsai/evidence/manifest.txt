@@ -1,0 +1,70 @@
+# Manifest for the fbonsai clone/build/install — generated on the review workstation, 2026-12-28.
+# No host config files were changed, so there is no config diff; this file
+# records the exact artifacts and their hashes.
+
+## Clone
+path: ~/repos/3rd/fbonsai
+origin: https://github.com/TheCrappyActionFigureMaster/fbonsai.git
+HEAD: 9a7d912e080a3eb19cc25d9f5b190955610e95fe
+
+## Second clone under the same rule
+path: ~/repos/3rd/font_DotMatrix
+origin: https://github.com/Gissio/font_DotMatrix.git
+HEAD: 238fc2626255fc1d56aae15980c9a83289919084
+
+## Built wheel
+ebadcd7d79acd8c6802cf08c30f880dc55e875e12fd3273d1e5f8b26d29e6206  /tmp/fbonsai-dist/fbonsai-0.1.0-py3-none-any.whl
+
+## Installed files (pip show -f fbonsai)
+Name: fbonsai
+Version: 0.1.0
+Summary: A terminal file explorer that grows your directories as an ASCII bonsai
+Home-page: https://github.com/TheCrappyActionFigureMaster/fbonsai
+Author: fbonsai contributors
+Author-email: 
+License-Expression: MIT
+Location: ~/.local/lib/python3.14/site-packages
+Requires: 
+Required-by: 
+Files:
+  ../../../bin/fbonsai
+  fbonsai-0.1.0.dist-info/INSTALLER
+  fbonsai-0.1.0.dist-info/METADATA
+  fbonsai-0.1.0.dist-info/RECORD
+  fbonsai-0.1.0.dist-info/REQUESTED
+  fbonsai-0.1.0.dist-info/WHEEL
+  fbonsai-0.1.0.dist-info/direct_url.json
+  fbonsai-0.1.0.dist-info/entry_points.txt
+  fbonsai-0.1.0.dist-info/licenses/LICENSE
+  fbonsai/__init__.py
+  fbonsai/__main__.py
+  fbonsai/__pycache__/__init__.cpython-314.pyc
+  fbonsai/__pycache__/__main__.cpython-314.pyc
+  fbonsai/__pycache__/app.cpython-314.pyc
+  fbonsai/__pycache__/cli.cpython-314.pyc
+  fbonsai/__pycache__/layout.cpython-314.pyc
+  fbonsai/__pycache__/model.cpython-314.pyc
+  fbonsai/__pycache__/opener.cpython-314.pyc
+  fbonsai/__pycache__/panel.cpython-314.pyc
+  fbonsai/__pycache__/render_ansi.cpython-314.pyc
+  fbonsai/__pycache__/render_curses.cpython-314.pyc
+  fbonsai/__pycache__/rng.cpython-314.pyc
+  fbonsai/__pycache__/scene.cpython-314.pyc
+  fbonsai/__pycache__/shell.cpython-314.pyc
+  fbonsai/__pycache__/theme.cpython-314.pyc
+  fbonsai/__pycache__/width.cpython-314.pyc
+  fbonsai/__pycache__/wind.cpython-314.pyc
+  fbonsai/app.py
+  fbonsai/cli.py
+  fbonsai/layout.py
+  fbonsai/model.py
+  fbonsai/opener.py
+  fbonsai/panel.py
+  fbonsai/render_ansi.py
+  fbonsai/render_curses.py
+  fbonsai/rng.py
+  fbonsai/scene.py
+  fbonsai/shell.py
+  fbonsai/theme.py
+  fbonsai/width.py
+  fbonsai/wind.py
