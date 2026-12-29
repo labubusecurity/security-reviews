@@ -122,6 +122,12 @@ and a download from a real server could not be tested in serve mode because of
 §2. Downloads are therefore recorded as **unverified**, not failed. Workers
 were not exercised by this workload and remain untested.
 
+> **Superseded in part by §10 (29 December 2026, clean test).** The popup
+> verdict above does not stand — under clean conditions popups work through
+> all three clients. The downloads status above is replaced by the §10
+> verdict. Both §4 results were artefacts of the interception / data-URL rig
+> described in §2, not of the browser or the clients.
+
 ## 5. Session isolation
 
 Tested for all three clients by setting a cookie in one context/session and
@@ -238,7 +244,98 @@ Clients ran on the same host as the container, over loopback, against
 the test date. Rendering differences from Chrome, media handling, and
 stealth/blocking behaviour were out of scope (covered as known limits in the
 field report). Workers were not exercised. Downloads are recorded as
-unverified for the reason in §4. One further note for reproducibility: the
+unverified for the reason in §4 (§10 supersedes this with a clean-test
+verdict, and reverses the §4 popup verdict). One further note for reproducibility: the
 synthetic page was *also* fetched successfully by the one-shot CLI from inside
 the test network, which is the control that attributes §2 to serve mode rather
 than to the page, the server, or the network.
+
+## 10. Downloads and popups — clean test (29 December 2026, second pass)
+
+§4 left two statuses open: downloads **unverified** (the one attempt ran under
+request interception, so its cancellation could not be attributed), and popups
+**not usable** through any client (probed on the same compromised rig). This
+pass retests both under clean conditions: no request interception, no data:
+URLs, no synthetic pages.
+
+- **Server:** Blood Browser 0.1.12, same published image by digest
+  (`sha256:bb87b498…`), same hardened profile as §1 (rootless Podman,
+  cap-drop ALL, no-new-privileges, read-only root filesystem, tmpfs on `/tmp`,
+  4 GB / 2 CPU, control port on loopback only, token from a mode-600 file,
+  deleted afterwards). The CDP legs ran `serve --cdp`; the Selenium leg ran
+  `serve --cdp --webdriver`. Container and image were removed afterwards and
+  the end state verified (nothing listening, no container, no image).
+- **Targets:** a public site maintained for automation testing,
+  `the-internet.herokuapp.com` — its `/download` page for downloads and its
+  `/windows` page (a link that opens a second page) for popups. No
+  authenticated, internal, or secret-bearing page was loaded.
+- **Download file:** `IMG.JPG` from that site's download page — 331,974
+  bytes, served with `Content-Disposition: attachment`. Ground truth
+  established before any client ran: two direct HTTPS fetches produced
+  identical bytes, SHA-256
+  `0196e5a03056597fcb2baac18ad05ae947457632045380d64c99d0359670b082`.
+- **Clients:** the same versions as §1 — playwright-core 1.66.1,
+  puppeteer-core 26.3.0, selenium 4.55.0 — from the same disposable
+  scratch installs. Popup waits were 30 s (Lane E used 8 s).
+
+### Downloads — verdict: the browser receives the whole file, then cancels it
+
+| Client | Trigger | Observed result |
+| --- | --- | --- |
+| Playwright | Clicked the file link on the public download page; `download` event awaited | Event **fired**, with the correct URL and suggested filename (`IMG.JPG`). `download.saveAs()` then failed with `download.saveAs: canceled`, and `download.failure()` reported `canceled`. No file was saved. |
+| Puppeteer | Same click, with CDP download events observed (`Browser.setDownloadBehavior` accepted; download behaviour set to a browser-side directory) | `Browser.downloadWillBegin` fired; `Browser.downloadProgress` reported the transfer advancing to **331,974 / 331,974 bytes received** — then the final progress event was state **`canceled`**, not `completed`. The download directory was empty. Identical on re-run with the download directory pre-created inside the browser, and identical when the file URL was navigated to directly instead of clicked. |
+| Selenium | Same click over WebDriver | Click succeeded. No file materialised anywhere in the browser's filesystem (searched after the click). Selenium's own downloadable-files API could not be used against this remote end (client message: "You must enable downloads in order to work with downloadable files"), and arbitrary CDP commands are not proxied by the WebDriver endpoint (`Unsupported CDP command Target.getTargets`), so the Selenium leg rests on the click plus the filesystem check. |
+
+**Attribution.** Two independent clients and the raw CDP event stream agree,
+and every rig explanation was tested and eliminated: there was no
+interception layer in this pass; the result is the same with the download
+directory pre-created; the result is the same for a link click and for direct
+navigation to the file URL; the transfer itself completes (every byte
+arrives, confirmed by the progress events against the ground-truth length).
+What fails is the final step — the browser cancels the download at
+completion instead of committing the file to disk. The server logged nothing
+about any of the downloads.
+
+**Verdict (replaces "unverified" in §4): downloads do not currently work in
+serve mode on 0.1.12, through any tested client.** The file is fetched in
+full and then cancelled; no client obtained a saved file, so no hash
+comparison against ground truth was possible. Workloads that need to
+retrieve files should not rely on serve-mode downloads on this release; the
+one-shot CLI fetch path is a separate surface and was not retested here.
+
+One further CDP note from this pass: attaching a CDP session to the
+*browser* target failed (`Target.attachToTarget: No target with given id
+found`); page-level CDP sessions worked, and the browser-level download
+commands above were accepted over a page session.
+
+### Popups — verdict: §4 is reversed; popups work through all three clients
+
+Test page: the public `/windows` page, whose link opens
+`/windows/new` in a new window. 30 s waits throughout.
+
+| Client | Client-level result | CDP-level result |
+| --- | --- | --- |
+| Playwright | `popup` event **fired**; popup URL `…/windows/new`, title "New Window"; context page count went 2 → 3 | — (client level is conclusive) |
+| Puppeteer | A `page` target was created for `…/windows/new`; `browser.pages()` went 2 → 3 and the popup page's title ("New Window") was readable | `Target.getTargets` showed 3 page targets, including the popup, attached |
+| Selenium | Window handles went **1 → 2**; switching to the new handle gave URL `…/windows/new` and title "New Window", and switching back worked | Not available — the WebDriver endpoint does not proxy arbitrary CDP commands (see above) |
+
+One read-timing artefact, recorded rather than smoothed over: Selenium's
+first read of the new handle returned an empty URL and title; on re-check
+after the page loaded, both were set correctly.
+
+**Verdict (replaces §4): popups work through all three clients on 0.1.12
+under clean conditions.** Lane E's contrary result — no popup event
+(Playwright), a null page handle (Puppeteer), no new window handle
+(Selenium) — was produced by the interception / data-URL rig that §2 forced,
+and does not stand. Multi-window workflows are usable on this evidence.
+
+### Consequences for the earlier sections
+
+- §4's popup verdict and downloads status are superseded by this section
+  (marked in place in §4 and §9).
+- §8 gains one practical consequence, stated here rather than by editing the
+  table: **do not design workloads that depend on serve-mode downloads on
+  0.1.12**; re-probe downloads on every version upgrade, alongside the
+  auth-rejection and private-address-block re-probes §8 already recommends.
+- Everything else in §§1–9 is unchanged by this pass. Workers remain
+  untested.
