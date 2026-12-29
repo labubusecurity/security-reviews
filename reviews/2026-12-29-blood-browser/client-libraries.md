@@ -297,7 +297,10 @@ completion instead of committing the file to disk. The server logged nothing
 about any of the downloads.
 
 **Verdict (replaces "unverified" in §4): downloads do not currently work in
-serve mode on 0.1.12, through any tested client.** The file is fetched in
+serve mode on 0.1.12, through any tested client.** *(Superseded by §11:
+the cancellations were caused by a configuration gate in our own profile
+— a token without `--allow-local-files` — not by a browser defect.
+Downloads work under the corrected profile.)* The file is fetched in
 full and then cancelled; no client obtained a saved file, so no hash
 comparison against ground truth was possible. Workloads that need to
 retrieve files should not rely on serve-mode downloads on this release; the
@@ -339,3 +342,104 @@ and does not stand. Multi-window workflows are usable on this evidence.
   auth-rejection and private-address-block re-probes §8 already recommends.
 - Everything else in §§1–9 is unchanged by this pass. Workers remain
   untested.
+
+## 11. Download root cause — §10's verdict superseded (29 December 2026, third pass)
+
+§10 concluded that serve-mode downloads are broken in the browser. That
+conclusion was wrong about where the fault sits. A root-cause pass —
+syscall tracing of the serve process plus a controlled variation matrix
+against the source — shows the downloads were cancelled by a deliberate
+configuration gate that our own hardened profile left closed. §10's
+observations were accurate; its attribution is superseded by this section.
+
+### The mechanism
+
+Downloads in this browser are not staged through a temporary file. The
+page process fetches the body, hands the bytes to the front process in
+memory, and the front process decides whether it may write them to disk
+(`pkg/app/cdp_download.blood`, `front_download`, lines 160–173 in the
+reviewed source clone):
+
+- The terminal state starts as `"canceled"` (line 160).
+- It becomes `"completed"` only if the client's download behaviour is
+  `allow`/`allowAndName` **and** the server's `page.files` capability is
+  on (or an MCP tool-policy grants downloads) **and** the fetch did not
+  fail (line 163). Only then is `save_download` called (line 176).
+- `page.files` is documented in the config as "May clients read files of
+  this machine, for uploads and `file:` pages, and **write downloads**?"
+  (`pkg/app/cdp_front.blood`, lines 153–154; default `true`).
+- But serve's CLI parsing turns it off whenever a token is in use:
+  `c.page.files = c.token == "" || files`, where `files` is set only by
+  the `--allow-local-files` flag (`pkg/app/cdp_cli.blood`, lines 109 and
+  156–158). The source comment states the intent: "Whoever needs a token
+  may be on another machine, and has no business in the files of this
+  one." The help text says the same: `--allow-local-files` — "Allow file
+  access with a token."
+
+Our profile always supplies a token (a safeguard this report recommends)
+and did not pass `--allow-local-files`. The gate was therefore closed on
+every §10 run: the front process received the full body, skipped the
+write branch entirely, and reported the default state, `canceled`. No
+filesystem error was involved — the write was never attempted.
+
+### Syscall evidence
+
+Baseline reproduced under the exact §10 profile (Puppeteer, same public
+file), with `strace -f` attached to the serve (front) process on the
+host, tracing file/rename/write syscalls. The download again ended
+`canceled`. The trace is demonstrably live for that process — it records
+the browser's own fonts-cache write and rename in detail — and it
+contains **no** `openat`, `mkdir`, or `rename` for the download path or
+filename: `save_download` was never entered, so no `EROFS`, `EACCES`, or
+`EXDEV` occurs anywhere in the download path. (The browser holds the body
+in memory and writes it in a single `write_all` when permitted, so the
+cross-filesystem-rename failure mode suspected at the outset does not
+exist in this design.) The server's own stderr logs nothing about
+downloads in either state — the gate is silent, which is why §10's
+log-based attribution could not find it.
+
+### Variation matrix (Puppeteer unless noted; same file, ground truth SHA-256 `0196e5a0…`)
+
+| Run | Profile difference vs §10 baseline | Result |
+| --- | --- | --- |
+| Baseline | none (token, hardened, no flag) | `canceled`; no write attempted (traced) |
+| A | **+ `--allow-local-files` only** | **`completed`** — file written to the scratch-mount download path, 331,974 bytes, SHA-256 matches ground truth exactly |
+| C1 | hardening relaxed (writable rootfs, default capabilities), token kept, no flag | `canceled` — the other hardening settings are irrelevant |
+| C2 | plain defaults, **no token**, loopback bind (files capability on by default) | **`completed`** — SHA-256 matches ground truth exactly |
+
+The single responsible setting is the token/`--allow-local-files`
+combination. Read-only rootfs, the `/tmp` tmpfs, cap-drop ALL,
+no-new-privileges, and the uid were each present in run A and did not
+impede the write once the gate was open. (Two earlier C2 attempts were
+discarded: they reached a stale server left on the test port by another
+run — identifiable by a different download-GUID format — and are not
+evidence. The C2 above was re-run clean on a fresh port with the server
+verified tokenless and its log clean.)
+
+### All three clients under the corrected profile
+
+Corrected profile = the §1 hardened profile, unchanged, plus
+`--allow-local-files` on the serve command.
+
+| Client | Result under corrected profile |
+| --- | --- |
+| Puppeteer | `completed`; file at the CDP download path on the writable scratch mount; SHA-256 matches ground truth |
+| Selenium | `completed`; with `download.default_directory` set via `goog:chromeOptions` prefs (the WebDriver path honours that pref only when the same files capability is on — `pkg/app/webdriver_session.blood`, line 79), the file landed in the configured directory on the scratch mount; SHA-256 matches ground truth |
+| Playwright | The browser-side download **completes**: the full 331,974-byte file was committed in the browser's download staging path and copied out; SHA-256 matches ground truth, and `download.failure()` reported no failure. `download.saveAs()` to a client-local path still errors (`ENOENT … copyfile '/tmp/playwright-artifacts-…'`) — Playwright-over-CDP treats the browser-side artifact path as a local path, which fails when the browser is containerised on another filesystem. That is a client-transport limitation of driving a remote browser, not a download failure; retrieve the artifact from the browser side (or share a filesystem) instead. |
+
+### Corrected verdict and guidance
+
+**Verdict (supersedes §10): serve-mode downloads work on 0.1.12 through
+all three clients — when the server is started with
+`--allow-local-files`.** With a token and without that flag, downloads
+are cancelled by design, silently. §10's "do not design workloads that
+depend on serve-mode downloads" is replaced by: downloads require the
+flag, and the flag is a real security trade — it also enables client
+file *uploads* and `file:` pages on the server host (same capability,
+`pkg/app/cdp_front.blood` line 153). Enable it only inside a profile
+whose filesystem exposure is already contained (as ours is: read-only
+rootfs, one scratch mount, unprivileged uid), and re-probe download
+behaviour on every version upgrade alongside the §8 re-probes. The
+loopback run profile that reproduces the trial should add the flag if
+download workloads are ever routed through it; that change is tracked
+separately from this report.
