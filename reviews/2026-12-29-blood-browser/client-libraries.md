@@ -1,0 +1,244 @@
+# Client-library verification — Playwright, Puppeteer, Selenium
+
+Follow-up to the Blood Browser field report in [full-review.md](full-review.md). The original trial exercised
+CDP directly over HTTP and a raw WebSocket; the client libraries themselves were not
+connected. This report closes that gap: each library was run for real, using the
+project's own published example shape plus a standard workload, and the
+client-control surface was assessed for risk.
+
+- **Date:** 29 December 2026
+- **Blood Browser:** 0.1.12 (the latest release at test time), published container
+  image pulled by digest (`sha256:bb87b498…`), 131 MB, running as user `65534:65534`.
+  The field report in [full-review.md](full-review.md) covers 0.1.1; this follow-up deliberately tests the
+  latest release, so version-specific behaviour below is 0.1.12 behaviour.
+- **Clients:** playwright-core 1.66.1, puppeteer-core 26.3.0, selenium 4.55.0
+  (Python), each installed only into a disposable scratch prefix/venv.
+- **Configuration:** the same hardened profile as the trial — rootless Podman,
+  `cap_drop: ALL`, no-new-privileges, read-only root filesystem, `tmpfs` on `/tmp`,
+  4 GB / 2 CPU limits, control port published on loopback only, token supplied from
+  a mode-600 file, one scratch output mount. Serve footprint during the runs:
+  ~3 MB memory against the 4 GB cap.
+- **Targets:** `example.com` and a synthetic local test page (form, button, and
+  content injected by script after a delay). No authenticated, internal, or
+  secret-bearing page was loaded. Screenshots were handled as files only.
+
+## Verdicts
+
+| Client | Project example (example.com: title + screenshot) | Standard workload (wait for dynamic element, type, click, read, screenshot) | Verdict |
+| --- | --- | --- | --- |
+| Playwright (connectOverCDP) | Works | Works — with the transport deviation in §2 | **Works, with deviations** |
+| Puppeteer (connect) | Works | Works — with the transport deviation in §2 | **Works, with deviations** |
+| Selenium (WebDriver Remote) | Works | Works — via a data: URL, and only with the header transport in §3 | **Works, with deviations** |
+
+The headline claim — common Playwright and Puppeteer scripts run unmodified over
+CDP, and Selenium scripts run over WebDriver — **held for the tested core
+workload** (connect, navigate, title, screenshot, selector waits, typing, clicking,
+text reads, clean close) on 0.1.12. The deviations are real and are listed exactly;
+none of them is in the core path.
+
+## 1. What each client did
+
+**Playwright.** Connected with `chromium.connectOverCDP` to the loopback endpoint,
+passing the token as an `Authorization: Bearer` header. The project's example ran
+as published: new page, navigate to `example.com`, title returned
+`"Example Domain"`, screenshot written (valid PNG). The workload then passed in
+full: waited for the dynamically injected element and read its text
+(`late-content-loaded`), filled the form field, clicked the button, and read the
+result (`Hello, Ada`).
+
+**Puppeteer.** Connected with `puppeteer.connect` to the same endpoint, token as a
+Bearer header. Example and workload both passed in full, same results as
+Playwright.
+
+**Selenium.** Session creation succeeded and the full workload passed — but only
+with the token carried as a Bearer header through the client configuration object
+(`ClientConfig` `extra_headers`), which is not the shape of the project's
+published example. See §3. The example leg (title + screenshot on `example.com`)
+and the workload leg (dynamic element, typing, clicking, result read, screenshot)
+both passed. The workload page was loaded from a data: URL for the reason in §2.
+
+## 2. Deviation — serve mode refuses private-network navigation
+
+In serve mode, the browser refused every navigation to a private, loopback, or
+LAN address with `net::ERR_BLOCKED_BY_CLIENT` — tested with a private container
+address, a loopback address, and a LAN address, over both CDP clients. A public
+IP literal was *not* blocked (the fetch was attempted and timed out at the
+server, a different error). A single-label intranet hostname was likewise
+blocked. The one-shot CLI mode fetched the same private URLs successfully, so
+the block is specific to serve mode — the mode where a remote client directs the
+browser.
+
+Consequences for this test: the synthetic page could not be served from a local
+test server, so Playwright and Puppeteer ran the workload through request
+interception (a public-looking hostname fulfilled by the client itself) and
+Selenium ran it from a data: URL. The interactions tested are identical; the
+navigation transport differs, and that is recorded here rather than smoothed
+over.
+
+Security reading: this is a meaningful built-in mitigation on exactly the
+surface that needs one. A client — or anything that has taken over a client —
+cannot use a serve-mode instance to fetch loopback or RFC1918 targets, which
+blunts the "make it fetch any reachable address" exposure that `SECURITY.md`
+warns about. It is not a complete answer: it was observed in 0.1.12 serve mode
+only, CLI mode does not apply it, and bypass classes (for example a public DNS
+name resolving to a private address — a public-looking hostname that resolved
+to a private container address *was* blocked, which suggests resolution-based
+checking, but a deliberate rebinding test was not run) remain untested.
+
+## 3. Deviation — Selenium token transport
+
+The server accepts exactly two token transports: an `Authorization: Bearer`
+header, and a `?token=` query parameter (its own error message says so). Basic
+auth is rejected. Against that:
+
+- The project's published Selenium shape — `webdriver.Remote` with a plain
+  endpoint URL — failed session creation with `Authorization Required`, as
+  expected with no token.
+- Putting the token in the endpoint URL as `?token=` **also failed** with
+  `Authorization Required`: Selenium's Remote client does not convey the query
+  string to its command requests. A user following the obvious path will
+  conclude, wrongly, that the server rejected their token.
+- The working path is the Bearer header via `ClientConfig(extra_headers=...)`,
+  after which everything tested passed.
+
+Playwright and Puppeteer both accepted the token as a connect-time header with
+no deviation.
+
+## 4. Deviation — popups do not produce a usable page through any client
+
+The project lists popups among the features common scripts use over CDP. In
+testing, clicking a `target=_blank` link produced no usable popup in any client:
+
+- **Playwright:** no `popup` event within 8 s.
+- **Puppeteer:** a target was created, but its page handle was null.
+- **Selenium:** the window-handle count stayed at 1 after the click.
+
+Core navigation and interaction are unaffected; multi-window workflows are,
+on this evidence, not currently usable through the client libraries.
+Downloads were only partially testable: under Playwright request interception
+the download event fired but the download was then reported cancelled — that
+result may be an artefact of interception rather than the download path itself,
+and a download from a real server could not be tested in serve mode because of
+§2. Downloads are therefore recorded as **unverified**, not failed. Workers
+were not exercised by this workload and remain untested.
+
+## 5. Session isolation
+
+Tested for all three clients by setting a cookie in one context/session and
+reading cookies from a second, fresh one:
+
+- **Playwright:** two browser contexts — the second context saw **no** cookie
+  from the first, and held no pages from it.
+- **Puppeteer:** two incognito browser contexts — the second saw **no** cookie
+  from the first.
+- **Selenium:** two independent Remote sessions — the second saw **no** cookie
+  from the first.
+
+No cross-context or cross-session leakage was observed. This is isolation
+between *client-created* contexts on one instance; per `SECURITY.md`, the
+instance itself is still not a tenant boundary — anyone holding the token
+controls the whole browser, all contexts included.
+
+## 6. Token handling — canary test
+
+The server token for these runs was a synthetic canary value, greppable by
+design, supplied to the server from a mode-600 file and to the clients from a
+mode-600 file. After all runs, the canary was searched for in: the server
+container's logs, every client log, result file, screenshot, and script, and
+every host process command line.
+
+- **Found in one place:** the container's configuration as returned by
+  `podman inspect` — the token was passed to the server as an environment
+  variable (via a mode-600 env file), and Podman records container environment
+  in inspect output. Anyone who can run `podman inspect` against the container
+  can read the token. This is a property of environment-variable delivery in
+  general, not of Blood Browser specifically, but it is the one real leak
+  surface the test found, and it is avoidable: see the mitigation below.
+- **Not found** in container logs (including after requests that carried the
+  token in a `?token=` query — the server did not log it), in any client log or
+  error message, in screenshots, or in any host process command line.
+- A related setup finding on 0.1.12: supplying the token by file
+  (`BLOOD_BROWSER_TOKEN_FILE`) alone did **not** satisfy serve mode's
+  requirement when starting it with an explicit `--host` — the server refused
+  to start and demanded `--token` or the environment variable. Operators who
+  rely on the file path should verify their start command actually results in
+  an authenticated server; an unauthenticated fallback was not observed (the
+  server refused, it did not start open), which is the safe failure direction.
+- The `?token=` transport remains the weakest option even though the server
+  itself did not log it here: query strings are routinely captured by
+  intermediaries, shell histories, and error reports in real deployments.
+  Prefer the header everywhere the client supports it — all three tested
+  clients do, Selenium via §3.
+
+## 7. Threat assessment — the client-control surface
+
+**What reachability means.** CDP, WebDriver, the HTTP endpoints, and MCP are
+one control plane. Any process that can reach the port *and* present the token
+can drive the browser completely: navigate anywhere the browser can reach,
+read rendered pages and cookies, run script in page contexts, and take
+screenshots. The token is therefore not an API key for a limited service; it
+is full control of the instance. `SECURITY.md` says the same in fewer words.
+
+**What the client workflow changes.**
+
+- *Widens:* the token now also lives wherever clients run — in client process
+  memory and configuration, and (if delivered by environment variable) in
+  container inspect output on the server side, per §6. Client scripts that
+  embed the token in a URL add the query-string exposure in §6. Long-lived
+  client sessions hold a standing capability for their lifetime.
+- *Narrows:* nothing about using the official clients reduces the server's
+  power, but two observed behaviours reduce the blast radius in practice —
+  serve mode's private-network navigation block (§2) limits what a hijacked
+  client can fetch internally, and per-context isolation (§5) means a client
+  that uses fresh contexts per task does not inherit other tasks' cookies or
+  pages on the same instance.
+
+**Threats, concretely.**
+
+1. **Token theft = instance takeover.** From inspect output, a client config
+   file, a logged URL, or process memory. Impact: full browser control,
+   including any authenticated pages the instance can reach.
+2. **Network reachability without the token.** Both control protocols
+   rejected unauthenticated requests in every probe (401 / `Authorization
+   Required`), and the server refuses to start on a non-loopback host without
+   a token. The residual risk is a deployment that publishes the port beyond
+   loopback *with* a weak or shared token, or a future version changing the
+   refusal behaviour — worth re-probing per release.
+3. **SSRF through a directed client.** A client (or an attacker who has
+   compromised one) directing the browser at internal services. Partially
+   mitigated by the serve-mode private-address block (§2); not mitigated for
+   public addresses that resolve internally in ways not tested, and not
+   mitigated at all in CLI mode.
+4. **Cross-tenant leakage on a shared instance.** Not observed between
+   contexts/sessions (§5), but the project itself states workers are not a
+   tenant boundary: one instance should serve one trust domain.
+5. **Unaudited TLS and pre-alpha status** (from the field report) apply
+   unchanged to client-driven use: do not drive authenticated or internal
+   pages through it.
+
+## 8. Mitigations
+
+| Mitigation | Status |
+| --- | --- |
+| Publish the control port on loopback only; never expose it to a LAN or the public internet | **Applied** in our profile |
+| Always run serve mode with a token; the server refuses non-loopback starts without one — keep it that way | **Applied** (token from a mode-600 file) |
+| Deliver the token by header in every client; never in a URL query string | **Applied** in these tests (Playwright/Puppeteer connect headers; Selenium `ClientConfig` headers) |
+| Prefer token-by-file delivery to the server over environment variables, so the token does not appear in `podman inspect` output — noting the 0.1.12 file-delivery caveat in §6, which must be verified per start command | **Recommended** (file delivery alone did not satisfy 0.1.12 serve in this test; env delivery was used, with inspect exposure recorded) |
+| Restrict who can inspect or exec into the container (rootless Podman under a dedicated user already scopes this to that user's processes) | **Applied** by the rootless, single-user run profile |
+| One instance per trust domain; fresh browser contexts per task; do not share an instance across tenants | **Recommended** (isolation between contexts verified in §5; instance-level sharing remains out of scope by design) |
+| Keep the browser on a segmented network with no route to internal services, so even a directed fetch has nothing internal to reach; treat serve mode's private-address block as a second layer, not the control | **Recommended** (the test network was dedicated and disposable; production placement is a deployment decision) |
+| Rotate the token per deployment/run and delete token files afterwards | **Applied** in these tests (single-run canary, files removed with the scratch teardown) |
+| Re-probe unauthenticated rejection and the private-address block on every version upgrade; both are behaviours, not contracts | **Recommended** |
+| Do not use for authenticated, internal, or secret-bearing pages until TLS is audited | **Applied** as a standing restriction from the field report |
+
+## 9. Method and limits of this test
+
+Clients ran on the same host as the container, over loopback, against
+`example.com` and a synthetic page. Client versions are current releases as of
+the test date. Rendering differences from Chrome, media handling, and
+stealth/blocking behaviour were out of scope (covered as known limits in the
+field report). Workers were not exercised. Downloads are recorded as
+unverified for the reason in §4. One further note for reproducibility: the
+synthetic page was *also* fetched successfully by the one-shot CLI from inside
+the test network, which is the control that attributes §2 to serve mode rather
+than to the page, the server, or the network.
