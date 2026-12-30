@@ -32,11 +32,13 @@ Three independent read-only lanes (code/source, supply chain, runtime behaviour)
 - **Medium — TLS is first-party and unaudited**, with no revocation checking; verification is on by default and the construction is modern. This is why authenticated use is excluded.
 - **Medium — the serve process binds the wildcard address inside its network namespace**; loopback safety rests entirely on the publish mapping. The entrypoint also prints a generated token to standard error when none is supplied — supply your own token, by file.
 - **Client deviations:** popups produce no usable page through any client; Selenium needs its token as a header (it does not convey a `?token=` URL, and the project's plain-URL example shape cannot authenticate); serve mode refuses navigation to private, loopback, and LAN addresses — a security-positive behaviour that also blocks local test servers in serve mode. Downloads remain unverified.
-- **Not yet done:** no CVE scan of the image exists — no scanner was available on the review host, and none was installed for this review. The verdict does not cover known-CVE status.
+- **CVE scan: closed.** Vendor 0.1.12 — Grype 215 matches / 117 distinct CVE IDs, Trivy 231, 0 secrets — with every finding in the Debian 12.15 base packages, none in the browser's own code, and no fixed version for any Critical/High pair. The findings were dispositioned to the vendor's packaging; the adopted artifact is now the self-build below, which scanned at zero matches. Full entry: [cve-scan.md](cve-scan.md).
 
 ## Decision and conditions
 
 Approved for the hardened, loopback-only, public-pages pattern above, pinned to the 0.1.12 digest. Do not use for authenticated, internal, or secret-bearing pages until the TLS stack is audited; do not multi-tenant it; do not install it on a host unless the updater's trust model is acceptable (or disable the update check). Any version change requires a fresh review.
+
+**Closing update (2026-12-29):** the standard artifact for this pattern is no longer the vendor image. A self-build of the reviewed 0.1.12 source on the Blood 0.0.26 toolchain — scanned at zero matches, verified byte-identical against the vendor image's filed outputs — was ruled the standard artifact, is housed as a hash-pinned OCI archive, and the consuming profile's pin has moved to it. See [cve-scan.md](cve-scan.md).
 
 ## Detail
 
@@ -47,4 +49,5 @@ Approved for the hardened, loopback-only, public-pages pattern above, pinned to 
 - Lane C — runtime / behaviour: [lanes/lane-c-runtime-behaviour.md](lanes/lane-c-runtime-behaviour.md)
 - Telemetry close-out: [telemetry.md](telemetry.md)
 - Client libraries: [client-libraries.md](client-libraries.md)
+- CVE scan, self-build, and closing disposition: [cve-scan.md](cve-scan.md)
 - Evidence: [evidence/manifest.txt](evidence/manifest.txt), [evidence/SHA256SUMS](evidence/SHA256SUMS), and the trial outputs in [evidence/](evidence/)

@@ -56,7 +56,7 @@ What was done:
 
 What was **not** done, stated plainly:
 
-- **No dedicated vulnerability scanner was run.** Trivy, Grype, and Syft were checked for on the test host on 29 December 2026; none was installed, and no scanner was installed for this trial. There is therefore no CVE scan result for this image in this report.
+- **No dedicated vulnerability scanner was run in this trial.** Trivy, Grype, and Syft were checked for on the test host on 29 December 2026; none was installed, and no scanner was installed for this trial. **Follow-up, same day:** the scan then landed — vendor 0.1.12 scanned with Grype, Trivy, and Syft, every finding dispositioned to the vendor image's Debian base packages, and a self-build of the reviewed source on the Blood 0.0.26 toolchain scanned at zero matches and ruled the standard artifact. The full closing entry is in `cve-scan.md`, which accompanies this report.
 - **Binary telemetry: closed by the same-day follow-up.** At trial time the inconclusive source search and the unattributable network snapshot could not establish that the binary makes no unrequested connections. The follow-up (`telemetry.md`) established it three ways — full source disposition, `strings` examination of the shipped binary extracted without executing it, and an attributable runtime capture across idle, startup, fetch, page-load, and shutdown cells. The verdict and its one source-level finding are in Section 7.
 - **No TLS audit exists** — the project's own documentation says its TLS code is unaudited, and this trial did not change that. This is the reason test content was restricted to public, unauthenticated pages.
 
