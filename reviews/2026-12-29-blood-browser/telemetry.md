@@ -162,3 +162,10 @@ are outside it, named so they are not mistaken for open questions:
    mode were closed at the code and binary level (§5) but not run; both
    are inert without explicit user invocation and configuration.
    *Owner: whoever first deploys those modes.*
+   **Closed 2026-12-29** by [mcp-agent.md](mcp-agent.md): both modes
+   were runtime-exercised on the 0.1.12 image — MCP over stdio with a
+   real client (24 tools, live fetches, no unsolicited connections;
+   Secret Service grants fail closed, no `secret-tool`/D-Bus in the
+   image), and agent mode against a real hosted model (Z.AI
+   `glm-5.4`), bounded task answered correctly, provider key absent
+   from fetched pages and from all run artifacts.
