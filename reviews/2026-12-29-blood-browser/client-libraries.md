@@ -416,6 +416,12 @@ run — identifiable by a different download-GUID format — and are not
 evidence. The C2 above was re-run clean on a fresh port with the server
 verified tokenless and its log clean.)
 
+> **Correction (29 December 2026): the account of the two discarded C2
+> attempts in the paragraph above is wrong.** They did not reach a stale
+> Blood Browser server. See §12 for the corrected account. The rest of
+> §11, including the clean C2 result and the download-gate conclusion,
+> stands.
+
 ### All three clients under the corrected profile
 
 Corrected profile = the §1 hardened profile, unchanged, plus
@@ -443,3 +449,24 @@ behaviour on every version upgrade alongside the §8 re-probes. The
 loopback run profile that reproduces the trial should add the flag if
 download workloads are ever routed through it; that change is tracked
 separately from this report.
+
+## 12. Correction — the discarded C2 attempts reached a local Chrome instance (29 December 2026)
+
+The two discarded C2 attempts described in §11 did not reach a stale
+Blood Browser server left by another run. The intended Blood Browser
+container had failed to start because the selected local port was
+already in use. The Puppeteer clients nevertheless connected to that
+port and reached the operator's local Chrome instance through its
+debugging port. Twice, a client navigated that Chrome instance to the
+public download page used in §10, and the script's `browser.close()`
+call closed the operator's Chrome. The dashed download GUID that was
+taken at the time as evidence of a stale Blood Browser server is
+Chrome's download-GUID format; Blood Browser uses uppercase hex.
+
+The two attempts remain discarded and are not evidence for any verdict
+in this report. This correction does **not** change §11's substantive
+conclusion: the later clean C2 run was re-run against the real
+tokenless Blood Browser container on a fresh port, and the baseline,
+variation A, variation C1, corrected-profile client results, source
+inspection, and syscall trace were genuine container runs. The
+token/`--allow-local-files` gate conclusion therefore stands.
