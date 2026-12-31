@@ -1,0 +1,25 @@
+# Manifest for the Blood Browser review — generated 2026-12-29.
+# Records the exact artifacts reviewed and trialled, and their hashes.
+# Sanitized: no hostnames, usernames, internal addresses, or credentials.
+
+## Clone (storage/review only until the review passed)
+path: ~/repos/3rd/blood-browser
+origin: https://github.com/context-dot-dev/blood-browser.git
+HEAD: ffd5efa8f0cfba6b58e37a28cc61d596fa66c7dd
+
+## Images trialled (pulled by digest, run in the hardened container profile, removed afterwards)
+ghcr.io/context-dot-dev/blood-browser:0.1.1   sha256:47766d68c90cbbe7d8dd95dc5e9c764e66df00ca195bf46d60869b2188891888
+ghcr.io/context-dot-dev/blood-browser:0.1.12  sha256:bb87b4988bb9b401605ebaa33114ca1c26c02b321ef3805c8f7cca2148653306
+
+## Binaries inside the images (extracted without execution for the strings examination)
+blood-browser 0.1.1    26,864,592 bytes  sha256 6cd83be6e387386ed6bb9106ce8cf79604e10cb27baed76771a5b1b610de897b (byte-for-byte identical to the v0.1.1 release asset)
+blood-browser 0.1.12   27,577,800 bytes  sha256 d524402e482037fadcc42c19e8c83285f8bb3b5443ee7105deafb7d771e08c08
+
+## Trial outputs
+See SHA256SUMS in this directory (verified with `sha256sum -c` after copying):
+example.html / example.md / bloodbrowser-extract.json / synthetic.png (0.1.1)
+example-0.1.12.html / example-0.1.12.md / bloodbrowser-extract-0.1.12.json / synthetic-0.1.12.png (0.1.12)
+All four 0.1.12 outputs are byte-identical to their 0.1.1 counterparts.
+
+## Client libraries used for the client verification (disposable installs, removed afterwards)
+playwright-core 1.66.1, puppeteer-core 26.3.0, selenium 4.55.0
